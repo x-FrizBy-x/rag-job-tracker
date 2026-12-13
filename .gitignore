@@ -1,0 +1,57 @@
+# --- Personal data (never commit) ---
+# Everything in data/ is local except the anonymised samples.
+data/*
+!data/samples/
+!data/samples/**
+# Generated CVs, cover letters and LaTeX build output
+output/
+*.pdf
+!docs/**/*.pdf
+*.aux
+*.log
+*.out
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+
+# --- Secrets / env ---
+.env
+.env.*
+!.env.example
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Node / Next.js ---
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+yarn-error.log*
+.vercel
+
+# --- Docker volumes ---
+pgdata/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+~$*
+
+# --- Claude Code local settings ---
+.claude/settings.local.json
