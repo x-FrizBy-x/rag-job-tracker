@@ -1,0 +1,76 @@
+# Anonymised sample experience bank: a fictional developer, "Sam Beispiel".
+# Copy this folder to data/experience_bank/ (gitignored) and replace it with your own facts.
+#
+# Plain strings are in the file's `language`; use {en: ..., de: ...} for both.
+# `tracks` says which CV versions a fact supports: backend, ai, frontend.
+# A bullet's tracks override its role's; no tracks at all means every CV.
+language: en
+
+roles:
+  - id: nordwind-backend
+    title: {en: Backend Developer, de: Backend-Entwickler}
+    organisation: Nordwind Logistik GmbH
+    location: Hamburg
+    start: 2023-04
+    end: present
+    tracks: [backend]
+    bullets:
+      - text:
+          en: Designed and built a REST API in Python and FastAPI for shipment tracking, serving 2 million requests per day
+          de: REST-API für Sendungsverfolgung mit Python und FastAPI entworfen und gebaut, 2 Mio. Anfragen pro Tag
+        skills: [python, fastapi, rest]
+      - text:
+          en: Cut p95 query latency from 900 ms to 120 ms by redesigning PostgreSQL indexes and rewriting N+1 queries
+          de: p95-Latenz von 900 ms auf 120 ms gesenkt durch neue PostgreSQL-Indizes und Beseitigung von N+1-Abfragen
+        skills: [postgresql, performance, sql]
+      - text:
+          en: Moved batch jobs to an event-driven architecture with RabbitMQ and idempotent workers
+          de: Batch-Jobs auf eine ereignisgesteuerte Architektur mit RabbitMQ und idempotenten Workern umgestellt
+        skills: [rabbitmq, event-driven, python]
+      - text:
+          en: Containerised services with Docker and set up GitHub Actions CI with tests, linting and automated deploys to Kubernetes
+          de: Services mit Docker containerisiert und GitHub-Actions-CI mit Tests, Linting und automatischem Deployment auf Kubernetes eingerichtet
+        skills: [docker, kubernetes, ci-cd, github-actions]
+      - text:
+          en: Built an internal document search with sentence embeddings and pgvector for customer-service agents
+          de: Interne Dokumentensuche mit Sentence-Embeddings und pgvector für den Kundenservice gebaut
+        skills: [embeddings, pgvector, python]
+        tracks: [backend, ai]
+
+  - id: pixelhaus-frontend
+    title: {en: Junior Frontend Developer, de: Junior Frontend-Entwickler}
+    organisation: Pixelhaus Agentur
+    location: Bremen
+    start: 2021-08
+    end: 2023-03
+    tracks: [frontend]
+    bullets:
+      - text:
+          en: Built customer web shops in React and TypeScript with server-side rendering in Next.js
+          de: Kunden-Webshops mit React und TypeScript und Server-Side-Rendering in Next.js umgesetzt
+        skills: [react, typescript, nextjs]
+      - text:
+          en: Implemented accessible, responsive UI components (WCAG 2.1 AA) in a shared design system with Storybook
+          de: Barrierefreie, responsive UI-Komponenten (WCAG 2.1 AA) in einem gemeinsamen Design-System mit Storybook umgesetzt
+        skills: [accessibility, css, storybook, design-systems]
+      - text:
+          en: Raised Lighthouse performance scores from 55 to 92 through code splitting and image optimisation
+          de: Lighthouse-Performance von 55 auf 92 verbessert durch Code-Splitting und Bildoptimierung
+        skills: [web-performance, react]
+      - text:
+          en: Wrote end-to-end tests with Playwright and component tests with Testing Library
+          de: End-to-End-Tests mit Playwright und Komponententests mit Testing Library geschrieben
+        skills: [testing, playwright]
+
+education:
+  - id: bsc-informatik
+    degree: {en: B.Sc. Computer Science, de: B.Sc. Informatik}
+    institution: Hochschule Musterstadt
+    start: 2017-10
+    end: 2021-07
+    details:
+      - text:
+          en: "Thesis: comparing transformer-based text classifiers for German customer emails (grade 1.3)"
+          de: "Abschlussarbeit: Vergleich transformerbasierter Textklassifikatoren für deutsche Kunden-E-Mails (Note 1,3)"
+        skills: [nlp, transformers, pytorch]
+        tracks: [ai]

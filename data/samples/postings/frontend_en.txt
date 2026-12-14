@@ -1,0 +1,17 @@
+Frontend Engineer (React / TypeScript)
+
+You will join our product team building a B2B analytics dashboard used by thousands of customers.
+
+Responsibilities:
+- Build fast, accessible user interfaces in React and TypeScript
+- Own our component library and design system together with designers
+- Visualise complex data with charts and interactive tables
+- Improve Core Web Vitals and frontend performance
+
+Requirements:
+- 2+ years of professional experience with React and TypeScript
+- Solid CSS skills and an eye for detail
+- Experience with Next.js and server-side rendering
+- Experience writing tests with Playwright, Cypress or Testing Library
+
+Remote within Germany.

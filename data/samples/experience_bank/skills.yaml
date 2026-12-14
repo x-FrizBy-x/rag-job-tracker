@@ -1,0 +1,23 @@
+language: en
+
+skills:
+  - {name: Python, level: expert, tracks: [backend, ai]}
+  - {name: FastAPI, level: advanced, tracks: [backend]}
+  - {name: PostgreSQL, level: advanced, tracks: [backend]}
+  - {name: Docker, level: advanced, tracks: [backend]}
+  - {name: Kubernetes, level: intermediate, tracks: [backend]}
+  - {name: TypeScript, level: advanced, tracks: [frontend]}
+  - {name: React, level: advanced, tracks: [frontend]}
+  - {name: Next.js, level: intermediate, tracks: [frontend]}
+  - {name: CSS, level: advanced, tracks: [frontend]}
+  - name: LLMs and RAG
+    level: intermediate
+    tracks: [ai]
+    evidence:
+      en: retrieval-augmented generation, embeddings, re-ranking, LangGraph agents, Ollama
+      de: Retrieval-Augmented Generation, Embeddings, Re-Ranking, LangGraph-Agenten, Ollama
+  - {name: PyTorch, level: intermediate, tracks: [ai]}
+  - {name: scikit-learn, level: advanced, tracks: [ai]}
+  - {name: Git, level: advanced}
+  - {name: German, level: native}
+  - {name: English, level: C1}

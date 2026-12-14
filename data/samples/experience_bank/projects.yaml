@@ -1,0 +1,53 @@
+language: en
+
+projects:
+  - id: recipe-rag
+    name: Recipe RAG Assistant
+    url: https://example.com/recipe-rag
+    start: 2024-09
+    end: 2024-12
+    tracks: [ai]
+    skills: [rag, llm, python]
+    summary:
+      en: Question-answering assistant over 5,000 recipes using retrieval-augmented generation with a local LLM
+      de: Frage-Antwort-Assistent über 5.000 Rezepte mit Retrieval-Augmented Generation und lokalem LLM
+    bullets:
+      - text:
+          en: Built the retrieval pipeline with multilingual embeddings, hybrid BM25 + vector search and a cross-encoder re-ranker
+          de: Retrieval-Pipeline mit mehrsprachigen Embeddings, hybrider BM25- und Vektorsuche und Cross-Encoder-Re-Ranking gebaut
+        skills: [embeddings, vector-search, reranking]
+      - text:
+          en: Created an evaluation set of 150 questions and measured answer faithfulness, improving it from 71 % to 89 %
+          de: Evaluationsdatensatz mit 150 Fragen erstellt und Antworttreue gemessen, Verbesserung von 71 % auf 89 %
+        skills: [evaluation, llm]
+      - text:
+          en: Orchestrated the agent workflow with LangGraph, including a self-check step that rejects ungrounded answers
+          de: Agenten-Workflow mit LangGraph orchestriert, inklusive Selbstprüfung, die unbelegte Antworten verwirft
+        skills: [langgraph, agents]
+
+  - id: churn-model
+    name: Churn Prediction
+    start: 2022-05
+    end: 2022-08
+    tracks: [ai]
+    skills: [machine-learning, python]
+    summary: Customer churn model for a subscription dataset with scikit-learn and XGBoost, served through a FastAPI endpoint
+    bullets:
+      - text: Engineered features with pandas and tuned XGBoost to 0.87 ROC-AUC, tracking experiments in MLflow
+        skills: [pandas, xgboost, mlflow]
+      - text: Served the model behind a FastAPI endpoint in Docker
+        skills: [fastapi, docker]
+        tracks: [ai, backend]
+
+  - id: habit-tracker
+    name: Habit Tracker PWA
+    start: 2023-01
+    end: 2023-03
+    tracks: [frontend]
+    skills: [react, pwa]
+    summary:
+      en: Offline-first progressive web app for tracking habits, built with React, Vite and IndexedDB
+      de: Offline-fähige Progressive Web App zum Verfolgen von Gewohnheiten, gebaut mit React, Vite und IndexedDB
+    bullets:
+      - text: Animated charts with D3 and state management with Zustand
+        skills: [d3, zustand, data-visualisation]

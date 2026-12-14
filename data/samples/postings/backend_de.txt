@@ -1,0 +1,19 @@
+Backend-Entwickler (m/w/d) Python – Hamburg
+
+Über uns:
+Wir sind ein schnell wachsendes Logistik-Startup und digitalisieren die letzte Meile.
+
+Deine Aufgaben:
+- Du entwickelst und betreibst skalierbare Microservices in Python
+- Du entwirfst REST-APIs und optimierst Datenbankabfragen in PostgreSQL
+- Du arbeitest an unserer ereignisgesteuerten Architektur mit Kafka oder RabbitMQ
+- Du verbesserst unsere CI/CD-Pipelines und das Deployment auf Kubernetes
+
+Dein Profil:
+- Mehrjährige Erfahrung in der Backend-Entwicklung mit Python (FastAPI oder Django)
+- Sehr gute Kenntnisse in SQL und relationalen Datenbanken
+- Erfahrung mit Docker und Cloud-Infrastruktur
+- Sehr gute Deutsch- und gute Englischkenntnisse
+
+Wir bieten:
+- 30 Tage Urlaub, flexible Arbeitszeiten und Homeoffice
