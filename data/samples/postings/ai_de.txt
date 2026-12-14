@@ -1,0 +1,12 @@
+Machine Learning Engineer (m/w/d) NLP
+
+Deine Aufgaben:
+- Du trainierst und evaluierst Modelle zur Klassifikation deutscher Texte
+- Du entwickelst RAG-Anwendungen mit großen Sprachmodellen
+- Du bringst Modelle mit MLflow und Docker in die Produktion
+
+Dein Profil:
+- Abgeschlossenes Studium der Informatik, Mathematik oder vergleichbar
+- Erfahrung mit PyTorch, Transformers und scikit-learn
+- Kenntnisse in Embeddings und Vektorsuche
+- Sehr gute Deutschkenntnisse

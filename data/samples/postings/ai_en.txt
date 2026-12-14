@@ -1,0 +1,18 @@
+AI Engineer – LLM Applications (Berlin, hybrid)
+
+About the role
+We build AI assistants for insurance case workers. You will take LLM prototypes to production.
+
+What you will do
+- Design retrieval-augmented generation pipelines over large document collections
+- Build and evaluate embedding-based search and re-ranking
+- Orchestrate multi-step agents with LangGraph or similar frameworks
+- Set up evaluation datasets and metrics for faithfulness and answer quality
+
+What you bring
+- Strong Python skills and experience with PyTorch or Hugging Face transformers
+- Hands-on experience with vector databases (pgvector, Qdrant or similar)
+- Understanding of NLP and machine learning fundamentals
+- Fluent English; German is a plus
+
+We offer a learning budget and 30 days of vacation.
