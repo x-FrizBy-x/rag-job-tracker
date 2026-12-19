@@ -20,7 +20,8 @@ class FakeSource:
         self.postings = postings or []
         self.error = error
 
-    def fetch(self):
+    def fetch(self, is_known=None):
+        self.is_known = is_known
         if self.error:
             raise JobSourceError(self.error)
         return self.postings
@@ -35,6 +36,8 @@ def job_store(monkeypatch) -> InMemoryJobStore:
     monkeypatch.setenv("JOB_FILTERS_PATH", str(SAMPLES / "job_filters.yaml"))
     monkeypatch.delenv("ADZUNA_APP_ID", raising=False)
     monkeypatch.delenv("ADZUNA_APP_KEY", raising=False)
+    monkeypatch.delenv("KARRIERE_SEARCHES", raising=False)
+    monkeypatch.delenv("DEVJOBS_CATEGORIES", raising=False)
     cli.get_settings.cache_clear()
     yield store
     cli.get_settings.cache_clear()
@@ -134,3 +137,29 @@ def test_refilter_jobs(job_store, monkeypatch, tmp_path):
 def test_list_jobs_rejects_unknown_status(job_store):
     result = runner.invoke(cli.app, ["list-jobs", "--status", "nope"])
     assert result.exit_code == 1
+
+
+@pytest.mark.parametrize(("source", "variable"), [("karriere", "KARRIERE"), ("devjobs", "DEVJOBS")])
+def test_scraper_without_searches_fails_helpfully(job_store, source, variable):
+    result = runner.invoke(cli.app, ["fetch-jobs", "-s", source])
+    assert result.exit_code == 1
+    assert variable in result.output
+
+
+def test_configured_scrapers_join_the_defaults(job_store, monkeypatch):
+    monkeypatch.setenv("KARRIERE_SEARCHES", "python/wien, fastapi/wien")
+    monkeypatch.setenv("DEVJOBS_CATEGORIES", "python-wien")
+    cli.get_settings.cache_clear()
+    settings = cli.get_settings()
+    assert settings.default_sources() == ["arbeitnow", "karriere", "devjobs"]
+    assert settings.karriere_search_list == ["python/wien", "fastapi/wien"]
+    names = [s.name for s in cli.build_sources(settings, settings.default_sources())]
+    assert names == ["arbeitnow", "karriere", "devjobs"]
+
+
+def test_fetch_jobs_tells_sources_which_jobs_are_stored(job_store, monkeypatch):
+    first = FakeSource("fake", [make_posting(source_id="1")])
+    _use_sources(monkeypatch, first)
+    runner.invoke(cli.app, ["fetch-jobs"])
+    assert first.is_known("test:1") is True
+    assert first.is_known("test:2") is False

@@ -3,7 +3,7 @@
 import json
 import sys
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, NoReturn
@@ -30,8 +30,10 @@ from jobcopilot.jobs import (
 from jobcopilot.jobs.sources import (
     AdzunaSource,
     ArbeitnowSource,
+    DevjobsSource,
     JobSource,
     JobSourceError,
+    KarriereSource,
     manual_posting,
 )
 from jobcopilot.models import Language
@@ -102,7 +104,7 @@ def open_job_store(settings: Settings) -> AbstractContextManager[JobStore]:
     return _pg_job_store(settings)
 
 
-SOURCE_NAMES = ("arbeitnow", "adzuna")
+SOURCE_NAMES = ("arbeitnow", "adzuna", "karriere", "devjobs")
 
 
 def build_sources(settings: Settings, names: list[str]) -> list[JobSource]:
@@ -123,6 +125,29 @@ def build_sources(settings: Settings, names: list[str]) -> list[JobSource]:
                     what=settings.adzuna_what,
                     where=settings.adzuna_where,
                     pages=settings.adzuna_pages,
+                    timeout_s=settings.http_timeout_s,
+                )
+            )
+        elif name == "karriere":
+            if not settings.karriere_search_list:
+                _fail('karriere needs KARRIERE_SEARCHES in .env, e.g. "python/wien"')
+            sources.append(
+                KarriereSource(
+                    settings.karriere_search_list,
+                    pages=settings.karriere_pages,
+                    max_jobs=settings.scrape_max_jobs,
+                    delay_s=settings.scrape_delay_s,
+                    timeout_s=settings.http_timeout_s,
+                )
+            )
+        elif name == "devjobs":
+            if not settings.devjobs_category_list:
+                _fail('devjobs needs DEVJOBS_CATEGORIES in .env, e.g. "python-wien"')
+            sources.append(
+                DevjobsSource(
+                    settings.devjobs_category_list,
+                    max_jobs=settings.scrape_max_jobs,
+                    delay_s=settings.scrape_delay_s,
                     timeout_s=settings.http_timeout_s,
                 )
             )
@@ -290,12 +315,15 @@ def _print_report(report: CollectReport) -> None:
 
 
 def _store_postings(
-    postings: list[JobPosting], settings: Settings, filters: FilterConfig
+    postings: list[JobPosting],
+    settings: Settings,
+    filters: FilterConfig,
+    store: JobStore | None = None,
 ) -> CollectReport:
     embedder = build_embedder(settings)
-    with open_job_store(settings) as store:
+    with nullcontext(store) if store is not None else open_job_store(settings) as job_store:
         try:
-            return collect_postings(postings, store, embedder, filters, _dedup(settings), now())
+            return collect_postings(postings, job_store, embedder, filters, _dedup(settings), now())
         except EmbeddingError as exc:
             _fail(str(exc))
 
@@ -307,30 +335,37 @@ def fetch_jobs(
         typer.Option(
             "--source",
             "-s",
-            help="arbeitnow or adzuna; repeat for both. Default: arbeitnow, plus adzuna "
-            "when its keys are set.",
+            help="arbeitnow, adzuna, karriere or devjobs; repeat for several. Default: "
+            "arbeitnow, plus every other source that is configured in .env.",
         ),
     ] = None,
 ) -> None:
-    """Fetch postings from job APIs, apply the hard filters and drop duplicates."""
+    """Fetch postings from job APIs and scrapers, apply the hard filters, drop duplicates."""
     settings = get_settings()
-    names = sources or ["arbeitnow"] + (["adzuna"] if settings.adzuna_enabled else [])
+    names = sources or settings.default_sources()
     filters = _filters(settings)  # a broken config should fail before any request
     job_sources = build_sources(settings, names)
-    postings: list[JobPosting] = []
-    failed = 0
-    for source in job_sources:
-        try:
-            fetched = source.fetch()
-        except JobSourceError as exc:
-            typer.secho(f"Warning: {exc}", fg=typer.colors.YELLOW, err=True)
-            failed += 1
-            continue
-        typer.echo(f"{source.name}: {len(fetched)} postings")
-        postings += fetched
-    if failed == len(job_sources):
-        _fail("no source could be fetched")
-    report = _store_postings(postings, settings, filters)
+    with open_job_store(settings) as store:
+
+        def is_known(job_id: str) -> bool:
+            return bool(store.known_ids([job_id]))
+
+        postings: list[JobPosting] = []
+        failed = 0
+        for source in job_sources:
+            try:
+                fetched = source.fetch(is_known)
+            except JobSourceError as exc:
+                typer.secho(f"Warning: {exc}", fg=typer.colors.YELLOW, err=True)
+                failed += 1
+                continue
+            typer.echo(f"{source.name}: {len(fetched)} postings")
+            for problem in getattr(source, "skipped", []):
+                typer.secho(f"  skipped {problem}", fg=typer.colors.YELLOW, err=True)
+            postings += fetched
+        if failed == len(job_sources):
+            _fail("no source could be fetched")
+        report = _store_postings(postings, settings, filters, store)
     _print_report(report)
 
 

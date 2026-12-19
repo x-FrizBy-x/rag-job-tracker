@@ -1,5 +1,6 @@
-"""Job source interface. Only official APIs or RSS feeds whose terms allow it."""
+"""Job source interface: official APIs first, polite scrapers of public pages second."""
 
+from collections.abc import Callable
 from typing import Protocol
 
 from jobcopilot.jobs.models import JobPosting
@@ -15,4 +16,7 @@ class JobSourceError(RuntimeError):
 class JobSource(Protocol):
     name: str
 
-    def fetch(self) -> list[JobPosting]: ...
+    def fetch(self, is_known: Callable[[str], bool] | None = None) -> list[JobPosting]:
+        """Fetch postings. `is_known(posting_id)` lets a source skip requests for
+        postings already stored; API sources that get whole pages may ignore it."""
+        ...

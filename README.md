@@ -16,13 +16,27 @@ On the four anonymised sample postings in `data/samples/postings/`, bge-m3 picks
 
 ## How jobs are collected
 
-1. **Sources:** only official APIs whose terms allow it, never scraping. [Arbeitnow](https://www.arbeitnow.com) (free public API, no key; postings are linked back to arbeitnow.com) and, optionally, [Adzuna](https://www.adzuna.de) (free key; Adzuna returns ~500-character snippets, not full postings). Anything else can be added by hand with `add-job`: the link is stored and the text is pasted, nothing is fetched.
+1. **Sources:** official APIs first: [Arbeitnow](https://www.arbeitnow.com) (free public API, no key; postings are linked back to arbeitnow.com) and, optionally, [Adzuna](https://www.adzuna.de) (free key; Adzuna returns ~500-character snippets, not full postings). For Austria, where the big boards have no public API, two **polite scrapers** read public pages of [karriere.at](https://www.karriere.at) and [devjobs.at](https://devjobs.at) (see below). Anything else can be added by hand with `add-job`: the link is stored and the text is pasted, nothing is fetched.
 2. **Hard filters:** plain code, configured in YAML (`data/samples/job_filters.yaml`): allowed locations (remote passes), posting language, maximum age, excluded title words, excluded employment types, and "mentions at least one of" keywords. Every failing rule is recorded as a reason, so `list-jobs --status filtered` shows why a job was dropped. The rules are meant to be loose: they only remove clear misses, and ranking does the rest.
 3. **Duplicates:** postings that pass are embedded with bge-m3 (title, company, location and the first 1,500 characters) and compared with every stored posting and with the earlier ones in the same batch. At the same company, a posting is a duplicate only if the normalised title matches (`(m/w/d)` vs `(f/m/d)`, `GmbH` vs none) and the cosine similarity is ≥ 0.85, which catches reposts and the same job listed in several cities. Across companies it takes near-identical text (≥ 0.97), i.e. an agency re-posting the ad. The first posting seen is kept, and the similarity is stored for later calibration.
 
    Why the title check: on 300 real Arbeitnow postings (44,850 pairs), unrelated postings had a median similarity of 0.49 and a 99.9th percentile of 0.92, but two *different* roles at one company ("Operations Lead" vs "Business Operations Lead") reached 0.987 because they share the company's boilerplate. Similarity alone would merge them.
 
 Only postings that pass the filters are embedded, which keeps a 300-posting fetch cheap. Re-fetching skips ids that are already stored.
+
+### Scrapers (karriere.at, devjobs.at)
+
+Both sites embed a schema.org `JobPosting` (the data Google for Jobs reads) in every job page, so the scrapers collect job links from a search or category page and read that structured data, not CSS classes, which change with every redesign. The rules are enforced in one place (`jobs/sources/polite.py`), not left to each scraper:
+
+- **robots.txt on every request, including each redirect hop.** This matters in practice: on devjobs.at, page 2 of a category redirects to `/jobs/search?...`, which its robots.txt disallows, so only the first page (15 jobs) of each category is read. Matching follows RFC 9309 via [protego](https://github.com/scrapy/protego). Python's built-in `robotparser` applies the first matching rule, and with devjobs.at's `Allow: /` first it would have allowed the forbidden search pages.
+- **Small and slow:** at least 2 seconds between requests (default 3), at most `SCRAPE_MAX_JOBS` (default 30) job pages per run, and ids already stored are skipped *before* their pages are requested, so repeat runs cost a few requests.
+- **Honest User-Agent, no login, no redirects off the site.**
+- **Job data only:** recruiter emails, phone numbers and contact or sign-off lines ("Ansprechpartnerin: …", "Auf deine Bewerbung freut sich: …") are replaced with `[removed]`. This is best effort, checked on real pages.
+- **Fails loudly:** a list page without job links or job pages without `JobPosting` data mean the layout changed. That's reported as an error instead of storing garbage.
+
+Configure them in `.env` with comma-separated searches (`KARRIERE_SEARCHES=python/wien,fastapi/wien`, `DEVJOBS_CATEGORIES=python-wien`). A live run read 5 + 5 Vienna jobs in about 50 seconds.
+
+**Not supported, on purpose:** LinkedIn's robots.txt disallows everything for unlisted bots and states that automated access is "strictly prohibited". Indeed's robots.txt disallows its job pages (`/viewjob`), and its search answers plain requests with a bot challenge (HTTP 403). Getting around either would mean ignoring robots.txt or evading bot detection, so for both use `add-job`.
 
 ## Quick start
 
@@ -42,7 +56,8 @@ uv run jobcopilot pick-cv ../data/samples/postings/ai_en.txt
 uv run jobcopilot pick-cv            # or paste a job description into stdin
 uv run jobcopilot pick-cv posting.txt --json --lang de
 
-uv run jobcopilot fetch-jobs         # Arbeitnow (+ Adzuna if its keys are set)
+uv run jobcopilot fetch-jobs         # Arbeitnow + every configured source (Adzuna, karriere, devjobs)
+uv run jobcopilot fetch-jobs -s karriere -s devjobs   # only some sources
 uv run jobcopilot list-jobs          # candidates, newest first
 uv run jobcopilot list-jobs --status filtered   # or duplicate / all; --json for JSON lines
 uv run jobcopilot add-job https://example.com/job --title "Backend Developer" --company "ACME" --file posting.txt
@@ -97,7 +112,8 @@ backend/src/jobcopilot/
   embeddings.py  Embedder protocol + Ollama implementation
   store/       ChunkStore protocol, pgvector and in-memory stores
   picker/      JD segmentation, language detection, track scoring, CvPicker
-  jobs/        sources (Arbeitnow, Adzuna, manual), HTML to text, hard filters,
+  jobs/        sources (Arbeitnow, Adzuna, karriere.at, devjobs.at, manual), polite
+               fetcher (robots.txt, delays), schema.org JobPosting parser, hard filters,
                embedding dedup, job store (pgvector / in-memory), collect pipeline
   ingest.py    incremental embed + upsert
   cli.py       `jobcopilot` command
