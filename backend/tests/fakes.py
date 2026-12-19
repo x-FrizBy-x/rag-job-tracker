@@ -4,6 +4,9 @@ import hashlib
 import math
 import re
 from collections.abc import Sequence
+from datetime import UTC, datetime
+
+from jobcopilot.jobs.models import JobPosting
 
 _TOKEN = re.compile(r"[a-z0-9äöüß+#.]+")
 
@@ -30,3 +33,21 @@ class HashingEmbedder:
             vector[int.from_bytes(digest[:4], "little") % self.dim] += 1.0
         norm = math.sqrt(sum(v * v for v in vector)) or 1.0
         return [v / norm for v in vector]
+
+
+def make_posting(**overrides) -> JobPosting:
+    """A valid posting; override any field."""
+    fields = {
+        "source": "test",
+        "source_id": "1",
+        "title": "Backend Developer (m/w/d)",
+        "company": "Nordlicht Software GmbH",
+        "location": "Hamburg",
+        "remote": False,
+        "url": "https://example.com/jobs/1",
+        "description": "We build logistics software. You write Python services with FastAPI "
+        "and PostgreSQL, and you care about tests and clean APIs.",
+        "posted_at": datetime(2026, 12, 15, tzinfo=UTC),
+    }
+    fields.update(overrides)
+    return JobPosting(**fields)

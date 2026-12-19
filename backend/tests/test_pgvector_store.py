@@ -1,43 +1,13 @@
 """Integration tests against the Docker Postgres. Each run uses a throwaway schema."""
 
-import uuid
-from urllib.parse import quote
-
-import psycopg
 import pytest
-from alembic import command
-from alembic.config import Config
 
-from jobcopilot.config import REPO_ROOT, get_settings, psycopg_url
 from jobcopilot.ingest import ingest_bank
 from jobcopilot.models import Track
 from jobcopilot.picker import CvPicker
 from tests.fakes import HashingEmbedder
 
 pytestmark = pytest.mark.db
-
-
-@pytest.fixture
-def database_url(monkeypatch):
-    base_url = psycopg_url(get_settings().database_url)
-    try:
-        admin = psycopg.connect(base_url, autocommit=True, connect_timeout=3)
-    except psycopg.OperationalError:
-        pytest.skip("Postgres is not reachable (docker compose up -d)")
-
-    schema = f"test_{uuid.uuid4().hex[:12]}"
-    admin.execute(f'CREATE SCHEMA "{schema}"')
-    separator = "&" if "?" in base_url else "?"
-    url = f"{base_url}{separator}options={quote(f'-csearch_path={schema},public')}"
-
-    monkeypatch.setenv("DATABASE_URL", url)
-    get_settings.cache_clear()
-    command.upgrade(Config(str(REPO_ROOT / "backend" / "alembic.ini")), "head")
-    yield url
-
-    get_settings.cache_clear()
-    admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
-    admin.close()
 
 
 @pytest.fixture
@@ -85,3 +55,17 @@ def test_writes_are_committed(database_url, sample_bank):
         report = ingest_bank(sample_bank, HashingEmbedder(dim=1024), writer)
     with PgVectorChunkStore(database_url) as reader:
         assert reader.count() == report.total
+
+
+def test_tables_live_in_the_throwaway_schema(database_url):
+    """Regression: migrations once found public.alembic_version via the search_path,
+    skipped the test schema, and the tests wrote to the real tables in public."""
+    import psycopg
+
+    with psycopg.connect(database_url) as conn:
+        schema, chunks, jobs = conn.execute(
+            "SELECT current_schema(), to_regclass(current_schema() || '.experience_chunks'), "
+            "to_regclass(current_schema() || '.job_postings')"
+        ).fetchone()
+    assert schema.startswith("test_")
+    assert chunks is not None and jobs is not None
