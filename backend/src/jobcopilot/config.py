@@ -40,6 +40,15 @@ class Settings(BaseSettings):
     adzuna_where: str = ""
     adzuna_pages: int = Field(default=1, ge=1, le=10)
 
+    # Scrapers of public pages (see CLAUDE.md for the rules). Comma-separated searches;
+    # a source runs only when it has at least one. karriere.at: "<keyword>/<location>",
+    # e.g. "python/wien". devjobs.at: category slugs, e.g. "python-wien".
+    karriere_searches: str = ""
+    karriere_pages: int = Field(default=1, ge=1, le=5)
+    devjobs_categories: str = ""
+    scrape_delay_s: float = Field(default=3.0, ge=2.0)
+    scrape_max_jobs: int = Field(default=30, ge=1, le=100)
+
     # Hard-rule filters (YAML) and duplicate thresholds (cosine similarity).
     job_filters_path: Path = Path("data/samples/job_filters.yaml")
     dedup_near_identical: float = 0.97
@@ -49,11 +58,33 @@ class Settings(BaseSettings):
     def adzuna_enabled(self) -> bool:
         return bool(self.adzuna_app_id and self.adzuna_app_key)
 
+    @property
+    def karriere_search_list(self) -> list[str]:
+        return _split(self.karriere_searches)
+
+    @property
+    def devjobs_category_list(self) -> list[str]:
+        return _split(self.devjobs_categories)
+
+    def default_sources(self) -> list[str]:
+        names = ["arbeitnow"]
+        if self.adzuna_enabled:
+            names.append("adzuna")
+        if self.karriere_search_list:
+            names.append("karriere")
+        if self.devjobs_category_list:
+            names.append("devjobs")
+        return names
+
     def resolved_bank_path(self) -> Path:
         return _resolve(self.experience_bank_path)
 
     def resolved_filters_path(self) -> Path:
         return _resolve(self.job_filters_path)
+
+
+def _split(value: str) -> list[str]:
+    return [part.strip() for part in value.split(",") if part.strip()]
 
 
 def _resolve(path: Path) -> Path:

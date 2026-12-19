@@ -5,6 +5,7 @@ snippets, not the full posting, so fit scores on Adzuna jobs rest on less text.
 """
 
 import time
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -86,7 +87,7 @@ class AdzunaSource:
             base_url=BASE_URL, timeout=timeout_s, headers={"User-Agent": USER_AGENT}
         )
 
-    def fetch(self) -> list[JobPosting]:
+    def fetch(self, is_known: Callable[[str], bool] | None = None) -> list[JobPosting]:
         postings: list[JobPosting] = []
         for page in range(1, self.pages + 1):
             if page > 1 and self.pause_s:

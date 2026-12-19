@@ -5,6 +5,7 @@ ask before commercial use. So: few pages, a pause between them, credit in the RE
 """
 
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -52,7 +53,7 @@ class ArbeitnowSource:
             base_url=BASE_URL, timeout=timeout_s, headers={"User-Agent": USER_AGENT}
         )
 
-    def fetch(self) -> list[JobPosting]:
+    def fetch(self, is_known: Callable[[str], bool] | None = None) -> list[JobPosting]:
         postings: list[JobPosting] = []
         for page in range(1, self.pages + 1):
             if page > 1 and self.pause_s:

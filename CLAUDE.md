@@ -9,9 +9,14 @@ Guidance for Claude Code when working in this repository.
 Full plan: `docs/Job application copilot RAG portfolio project.docx`. Read it before you make design decisions.
 
 ### Non-negotiables
-- **Never submit applications automatically.** The pipeline stops at a human approval step. Don't add auto-apply, form-filling or scraping of LinkedIn or other portals that forbid automation.
+- **Never submit applications automatically.** The pipeline stops at a human approval step. Don't add auto-apply or form-filling.
 - **Grounding is the core feature.** Every generated CV bullet and cover-letter sentence must trace back to experience-bank chunks, and the verifier flags anything unsupported. Never let generation invent experience.
-- **Job sources:** only official APIs or RSS feeds (e.g. Adzuna, Arbeitnow) whose terms allow it, with manual link paste as the fallback.
+- **Job sources:** prefer official APIs or RSS feeds (e.g. Adzuna, Arbeitnow). Scraping public job-listing pages (e.g. karriere.at) is allowed for personal use, within these limits:
+  - public pages only: never log in, never scrape behind an account, and never scrape LinkedIn
+  - respect `robots.txt`, keep volumes small, pause between requests (a few seconds) and send an honest User-Agent
+  - keep job data only: drop recruiter names, emails and phone numbers
+  - each scraper is its own `JobSource`, tested against saved HTML fixtures, and fails with a clear error when the page layout changes instead of storing garbage
+  - manual link paste (`add-job`) stays as the fallback
 
 ## Stack
 
