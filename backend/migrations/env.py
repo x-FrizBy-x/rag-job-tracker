@@ -20,7 +20,12 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     engine = create_engine(sqlalchemy_url(get_settings().database_url), poolclass=pool.NullPool)
     with engine.connect() as connection:
-        context.configure(connection=connection)
+        # Keep the version table in the schema the tables are created in (the first one
+        # on the search_path). Otherwise Alembic finds public.alembic_version through the
+        # search_path, a test schema looks migrated, and the tests write to public.
+        schema = connection.exec_driver_sql("SELECT current_schema()").scalar()
+        connection.commit()  # end the autobegun transaction; Alembic opens its own
+        context.configure(connection=connection, version_table_schema=schema)
         with context.begin_transaction():
             context.run_migrations()
 
