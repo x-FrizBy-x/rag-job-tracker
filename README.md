@@ -2,7 +2,7 @@
 
 Finds job postings, ranks them against my real experience, picks and tailors the right CV, drafts a grounded cover letter, flags unsupported claims and **waits for human approval**. It never applies on its own.
 
-Status: **week 1 of 4**. The experience bank and CV picker work. See `docs/` for the full plan.
+Status: **week 2 of 4**. The experience bank and CV picker work, and jobs can be fetched, filtered and de-duplicated. Fit scoring is next. See `docs/` for the full plan.
 
 ## How the CV picker works
 
@@ -13,6 +13,16 @@ Status: **week 1 of 4**. The experience bank and CV picker work. See `docs/` for
 5. **Language:** the CV is sent in the posting's language, detected with a stopword count. It can be overridden with `--lang`.
 
 On the four anonymised sample postings in `data/samples/postings/`, bge-m3 picks the expected CV for all four (`backend-de`, `ai-en`, `ai-de`, `frontend-en`). This is a smoke test, not an evaluation. The labelled evaluation set comes in week 2.
+
+## How jobs are collected
+
+1. **Sources:** only official APIs whose terms allow it, never scraping. [Arbeitnow](https://www.arbeitnow.com) (free public API, no key; postings are linked back to arbeitnow.com) and, optionally, [Adzuna](https://www.adzuna.de) (free key; Adzuna returns ~500-character snippets, not full postings). Anything else can be added by hand with `add-job`: the link is stored and the text is pasted, nothing is fetched.
+2. **Hard filters:** plain code, configured in YAML (`data/samples/job_filters.yaml`): allowed locations (remote passes), posting language, maximum age, excluded title words, excluded employment types, and "mentions at least one of" keywords. Every failing rule is recorded as a reason, so `list-jobs --status filtered` shows why a job was dropped. The rules are meant to be loose: they only remove clear misses, and ranking does the rest.
+3. **Duplicates:** postings that pass are embedded with bge-m3 (title, company, location and the first 1,500 characters) and compared with every stored posting and with the earlier ones in the same batch. At the same company, a posting is a duplicate only if the normalised title matches (`(m/w/d)` vs `(f/m/d)`, `GmbH` vs none) and the cosine similarity is ≥ 0.85, which catches reposts and the same job listed in several cities. Across companies it takes near-identical text (≥ 0.97), i.e. an agency re-posting the ad. The first posting seen is kept, and the similarity is stored for later calibration.
+
+   Why the title check: on 300 real Arbeitnow postings (44,850 pairs), unrelated postings had a median similarity of 0.49 and a 99.9th percentile of 0.92, but two *different* roles at one company ("Operations Lead" vs "Business Operations Lead") reached 0.987 because they share the company's boilerplate. Similarity alone would merge them.
+
+Only postings that pass the filters are embedded, which keeps a 300-posting fetch cheap. Re-fetching skips ids that are already stored.
 
 ## Quick start
 
@@ -31,9 +41,15 @@ uv run jobcopilot ingest             # embed it into pgvector
 uv run jobcopilot pick-cv ../data/samples/postings/ai_en.txt
 uv run jobcopilot pick-cv            # or paste a job description into stdin
 uv run jobcopilot pick-cv posting.txt --json --lang de
+
+uv run jobcopilot fetch-jobs         # Arbeitnow (+ Adzuna if its keys are set)
+uv run jobcopilot list-jobs          # candidates, newest first
+uv run jobcopilot list-jobs --status filtered   # or duplicate / all; --json for JSON lines
+uv run jobcopilot add-job https://example.com/job --title "Backend Developer" --company "ACME" --file posting.txt
+uv run jobcopilot refilter-jobs      # after editing the filter YAML
 ```
 
-The defaults use the anonymised sample bank in `data/samples/experience_bank/`. To use a real one, copy it to `data/experience_bank/` (gitignored), replace the facts, set `EXPERIENCE_BANK_PATH=data/experience_bank` in `.env` and run `ingest` again. Chunks that are no longer in the bank are removed.
+The defaults use the anonymised sample bank in `data/samples/experience_bank/`. To use a real one, copy it to `data/experience_bank/` (gitignored), replace the facts, set `EXPERIENCE_BANK_PATH=data/experience_bank` in `.env` and run `ingest` again. Chunks that are no longer in the bank are removed. Your own filter rules work the same way: copy `data/samples/job_filters.yaml` to `data/job_filters.yaml` and set `JOB_FILTERS_PATH`.
 
 For [Neon](https://neon.tech), set `DATABASE_URL` to its connection string (with `?sslmode=require`) and run the same migration.
 
@@ -81,8 +97,10 @@ backend/src/jobcopilot/
   embeddings.py  Embedder protocol + Ollama implementation
   store/       ChunkStore protocol, pgvector and in-memory stores
   picker/      JD segmentation, language detection, track scoring, CvPicker
+  jobs/        sources (Arbeitnow, Adzuna, manual), HTML to text, hard filters,
+               embedding dedup, job store (pgvector / in-memory), collect pipeline
   ingest.py    incremental embed + upsert
   cli.py       `jobcopilot` command
 backend/migrations/  Alembic (plain SQL)
-data/samples/        anonymised bank and postings (committed)
+data/samples/        anonymised bank, postings and job filter config (committed)
 ```

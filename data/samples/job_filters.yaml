@@ -1,0 +1,52 @@
+# Hard-rule job filters for the sample persona (a mid-level developer in Hamburg).
+# Copy to data/job_filters.yaml (gitignored), adjust, and set JOB_FILTERS_PATH.
+# A posting failing any rule is dropped before ranking; `list-jobs --status filtered`
+# shows why. After editing, run `jobcopilot refilter-jobs`.
+
+# Location substrings (case-insensitive). Empty list = anywhere. Avoid "Germany":
+# sources write "Munich, Germany", so it would let every city through.
+locations: [Hamburg, Berlin]
+# Remote postings pass the location rule wherever they are.
+remote_ok: true
+
+# Posting languages to keep (en, de).
+languages: [en, de]
+
+# Drop postings older than this many days (postings without a date are kept).
+max_age_days: 30
+
+# Whole-word phrases; a title containing any of them is dropped.
+exclude_title:
+  - head of
+  - principal
+  - director
+  - werkstudent
+  - working student
+  - praktikum
+  - praktikant
+  - intern
+  - internship
+  - ausbildung
+  - azubi
+
+# Employment types to drop (substring of the source's label).
+exclude_employment_types: [internship, praktikum, werkstudent, mini-job]
+
+# Keep only postings that mention at least one of these (title, tags or description).
+# Deliberately loose: many unrelated jobs list "Python" as a nice-to-have. Hard filters
+# only remove clear misses; fit scoring does the ranking.
+require_any:
+  - python
+  - fastapi
+  - django
+  - typescript
+  - react
+  - next.js
+  - backend
+  - frontend
+  - full stack
+  - fullstack
+  - machine learning
+  - llm
+  - rag
+  - nlp

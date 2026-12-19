@@ -4,8 +4,9 @@ import json
 import sys
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import typer
 
@@ -13,6 +14,26 @@ from jobcopilot.bank import BankError, chunk_bank, load_bank
 from jobcopilot.config import Settings, get_settings
 from jobcopilot.embeddings import Embedder, EmbeddingError, OllamaEmbedder
 from jobcopilot.ingest import ingest_bank
+from jobcopilot.jobs import (
+    CollectReport,
+    DedupConfig,
+    FilterConfig,
+    FilterConfigError,
+    JobPosting,
+    JobRecord,
+    JobStatus,
+    JobStore,
+    collect_postings,
+    load_filter_config,
+    refilter,
+)
+from jobcopilot.jobs.sources import (
+    AdzunaSource,
+    ArbeitnowSource,
+    JobSource,
+    JobSourceError,
+    manual_posting,
+)
 from jobcopilot.models import Language
 from jobcopilot.picker import CvChoice, CvPicker, EmptyJobDescriptionError
 from jobcopilot.store.base import ChunkStore
@@ -60,10 +81,64 @@ def open_store(settings: Settings) -> AbstractContextManager[ChunkStore]:
     return _pg_store(settings)
 
 
+@contextmanager
+def _pg_job_store(settings: Settings) -> Iterator[JobStore]:
+    import psycopg
+
+    from jobcopilot.jobs.pgstore import PgJobStore
+
+    try:
+        store = PgJobStore(settings.database_url)
+    except psycopg.OperationalError as exc:
+        _fail(
+            f"cannot connect to the database ({exc}).\n"
+            "Start it with `docker compose up -d` and run `uv run alembic upgrade head`."
+        )
+    with store:
+        yield store
+
+
+def open_job_store(settings: Settings) -> AbstractContextManager[JobStore]:
+    return _pg_job_store(settings)
+
+
+SOURCE_NAMES = ("arbeitnow", "adzuna")
+
+
+def build_sources(settings: Settings, names: list[str]) -> list[JobSource]:
+    sources: list[JobSource] = []
+    for name in names:
+        if name == "arbeitnow":
+            sources.append(
+                ArbeitnowSource(pages=settings.arbeitnow_pages, timeout_s=settings.http_timeout_s)
+            )
+        elif name == "adzuna":
+            if not (settings.adzuna_app_id and settings.adzuna_app_key):
+                _fail("Adzuna needs ADZUNA_APP_ID and ADZUNA_APP_KEY in .env")
+            sources.append(
+                AdzunaSource(
+                    app_id=settings.adzuna_app_id,
+                    app_key=settings.adzuna_app_key.get_secret_value(),
+                    country=settings.adzuna_country,
+                    what=settings.adzuna_what,
+                    where=settings.adzuna_where,
+                    pages=settings.adzuna_pages,
+                    timeout_s=settings.http_timeout_s,
+                )
+            )
+        else:
+            _fail(f"unknown source '{name}' (choose from {', '.join(SOURCE_NAMES)})")
+    return sources
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
 # --- Commands ------------------------------------------------------------------------
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> NoReturn:
     typer.secho(f"Error: {message}", fg=typer.colors.RED, err=True)
     raise typer.Exit(code=1)
 
@@ -74,7 +149,6 @@ def _load(settings: Settings, bank: Path | None):
         return path, load_bank(path)
     except BankError as exc:
         _fail(str(exc))
-        raise  # unreachable, keeps type checkers happy
 
 
 @app.command("check-bank")
@@ -188,3 +262,170 @@ def pick_cv(
         typer.echo(json.dumps(choice.model_dump(mode="json"), indent=2, ensure_ascii=False))
     else:
         _print_choice(choice)
+
+
+# --- Jobs ------------------------------------------------------------------------------
+
+
+def _filters(settings: Settings) -> FilterConfig:
+    try:
+        return load_filter_config(settings.resolved_filters_path())
+    except FilterConfigError as exc:
+        _fail(str(exc))
+
+
+def _dedup(settings: Settings) -> DedupConfig:
+    return DedupConfig(
+        near_identical=settings.dedup_near_identical, same_role=settings.dedup_same_role
+    )
+
+
+def _print_report(report: CollectReport) -> None:
+    if report.fetched:
+        typer.echo(f"  fetched {report.fetched}: {report.new} new, {report.known} already stored")
+    rules = ", ".join(f"{rule}={n}" for rule, n in report.filter_rules.items())
+    typer.echo(f"  filtered out {report.filtered}" + (f" ({rules})" if rules else ""))
+    typer.echo(f"  duplicates {report.duplicates}")
+    typer.secho(f"  new candidates {report.candidates}", bold=True)
+
+
+def _store_postings(
+    postings: list[JobPosting], settings: Settings, filters: FilterConfig
+) -> CollectReport:
+    embedder = build_embedder(settings)
+    with open_job_store(settings) as store:
+        try:
+            return collect_postings(postings, store, embedder, filters, _dedup(settings), now())
+        except EmbeddingError as exc:
+            _fail(str(exc))
+
+
+@app.command("fetch-jobs")
+def fetch_jobs(
+    sources: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--source",
+            "-s",
+            help="arbeitnow or adzuna; repeat for both. Default: arbeitnow, plus adzuna "
+            "when its keys are set.",
+        ),
+    ] = None,
+) -> None:
+    """Fetch postings from job APIs, apply the hard filters and drop duplicates."""
+    settings = get_settings()
+    names = sources or ["arbeitnow"] + (["adzuna"] if settings.adzuna_enabled else [])
+    filters = _filters(settings)  # a broken config should fail before any request
+    job_sources = build_sources(settings, names)
+    postings: list[JobPosting] = []
+    failed = 0
+    for source in job_sources:
+        try:
+            fetched = source.fetch()
+        except JobSourceError as exc:
+            typer.secho(f"Warning: {exc}", fg=typer.colors.YELLOW, err=True)
+            failed += 1
+            continue
+        typer.echo(f"{source.name}: {len(fetched)} postings")
+        postings += fetched
+    if failed == len(job_sources):
+        _fail("no source could be fetched")
+    report = _store_postings(postings, settings, filters)
+    _print_report(report)
+
+
+@app.command("add-job")
+def add_job(
+    url: Annotated[str, typer.Argument(help="Link to the posting (stored, not fetched).")],
+    title: Annotated[str, typer.Option(help="Job title.")],
+    company: Annotated[str, typer.Option(help="Company name.")],
+    source: Annotated[
+        Path | None,
+        typer.Option("--file", help="File with the posting text. Omit or '-' to read stdin."),
+    ] = None,
+    location: Annotated[str, typer.Option(help="Job location.")] = "",
+    remote: Annotated[bool, typer.Option(help="The job is remote.")] = False,
+) -> None:
+    """Add a posting by hand: paste its text, keep the link. Nothing is scraped."""
+    settings = get_settings()
+    text = _read_job_description(source)
+    if not text.strip():
+        _fail("the posting text is empty")
+    posting = manual_posting(
+        url=url,
+        title=title,
+        company=company,
+        description=text,
+        location=location,
+        remote=remote or None,
+    )
+    report = _store_postings([posting], settings, _filters(settings))
+    if report.known:
+        typer.echo(f"Already stored: {posting.id}")
+        return
+    with open_job_store(settings) as store:
+        record = store.records([posting.id])[0]
+    typer.echo(f"Added {posting.id} as {record.status.value}")
+    if record.filter_reasons:
+        typer.echo("  " + "; ".join(record.filter_reasons))
+    if record.duplicate_of:
+        typer.echo(f"  duplicate of {record.duplicate_of} ({record.duplicate_similarity:.3f})")
+
+
+@app.command("refilter-jobs")
+def refilter_jobs() -> None:
+    """Re-apply the hard filters to every stored posting (after editing the config)."""
+    settings = get_settings()
+    embedder = build_embedder(settings)
+    with open_job_store(settings) as store:
+        try:
+            report = refilter(store, embedder, _filters(settings), _dedup(settings), now())
+        except EmbeddingError as exc:
+            _fail(str(exc))
+            return
+    typer.echo(f"Re-checked {report.known} postings")
+    _print_report(report)
+
+
+def _print_record(record: JobRecord) -> None:
+    posting = record.posting
+    posted = posting.posted_at.date().isoformat() if posting.posted_at else "no date"
+    where = posting.location or "?"
+    if posting.remote:
+        where += ", remote"
+    typer.secho(f"{posting.title} - {posting.company}", bold=True)
+    typer.echo(f"  {where} | {posted} | {posting.language} | {record.id}")
+    typer.echo(f"  {posting.url}")
+    if record.filter_reasons:
+        typer.echo("  dropped: " + "; ".join(record.filter_reasons))
+    if record.duplicate_of:
+        typer.echo(f"  duplicate of {record.duplicate_of} ({record.duplicate_similarity:.3f})")
+
+
+@app.command("list-jobs")
+def list_jobs(
+    status: Annotated[
+        str, typer.Option(help="candidate, filtered, duplicate or all.")
+    ] = JobStatus.CANDIDATE.value,
+    limit: Annotated[int, typer.Option(help="Show at most this many (0 = all).")] = 30,
+    as_json: Annotated[bool, typer.Option("--json", help="Print as JSON lines.")] = False,
+) -> None:
+    """List stored postings, newest first."""
+    choices = [s.value for s in JobStatus] + ["all"]
+    if status not in choices:
+        _fail(f"unknown status '{status}' (choose from {', '.join(choices)})")
+    settings = get_settings()
+    with open_job_store(settings) as store:
+        records = store.records()
+    selected = [r for r in records if status == "all" or r.status.value == status]
+    shown = selected[:limit] if limit else selected
+    for record in shown:
+        if as_json:
+            data = record.model_dump(mode="json") | {"status": record.status.value}
+            typer.echo(json.dumps(data, ensure_ascii=False))
+        else:
+            _print_record(record)
+    if not as_json:
+        counts = {s.value: sum(r.status == s for r in records) for s in JobStatus}
+        summary = ", ".join(f"{k}={v}" for k, v in counts.items())
+        typer.echo(f"\nShowing {len(shown)} of {len(selected)} ({summary})", err=True)
