@@ -26,7 +26,7 @@ Full plan: `docs/Job application copilot RAG portfolio project.docx`. Read it be
 | Pipeline | LangGraph (10 steps, 2 loops: verifier → rewrite, human → re-tailor; approval pause via interrupt) |
 | Vector store | PostgreSQL + pgvector: Docker locally, Neon for deploy |
 | Embeddings | bge-m3 via Ollama (multilingual DE/EN) |
-| Generation | Qwen3 via Ollama by default, with optional API models behind a provider interface |
+| Generation | Qwen3.5 (`qwen3.5:9b`) via Ollama by default, with optional API models behind a provider interface |
 | Dashboard | Next.js (week 4) |
 | CV output | LaTeX → PDF |
 
@@ -54,7 +54,7 @@ Create things in these locations. Don't add new top-level folders without a reas
 
 ## LLMs and embeddings
 
-- Default to local Ollama models (Qwen3 for generation, bge-m3 for embeddings) so everything runs offline at no cost.
+- Default to local Ollama models (qwen3.5:9b for generation, bge-m3 for embeddings) so everything runs offline at no cost.
 - Access models only through small provider interfaces (e.g. `Embedder`, `LLM`), so an API model can be swapped in through config and tests can use fakes.
 - Keep prompts in their own files or modules, not inline in graph nodes.
 

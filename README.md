@@ -2,7 +2,7 @@
 
 Finds job postings, ranks them against my real experience, picks and tailors the right CV, drafts a grounded cover letter, flags unsupported claims and **waits for human approval**. It never applies on its own.
 
-Status: **week 2 of 4**. The experience bank and CV picker work, and jobs can be fetched, filtered and de-duplicated. Fit scoring is next. See `docs/` for the full plan.
+Status: **week 2 of 4**. The experience bank and CV picker work, jobs can be fetched, filtered and de-duplicated, and candidates get a fit score with a short reason. Labelling the evaluation set is next. See `docs/` for the full plan.
 
 ## How the CV picker works
 
@@ -38,12 +38,32 @@ Configure them in `.env` with comma-separated searches (`KARRIERE_SEARCHES=pytho
 
 **Not supported, on purpose:** LinkedIn's robots.txt disallows everything for unlisted bots and states that automated access is "strictly prohibited". Indeed's robots.txt disallows its job pages (`/viewjob`), and its search answers plain requests with a bot challenge (HTTP 403). Getting around either would mean ignoring robots.txt or evading bot detection, so for both use `add-job`.
 
+## How fit scoring works
+
+Every candidate posting gets a score for how well the experience bank covers it, plus a one- or two-sentence reason (`score-jobs`, code in `jobs/fit.py`).
+
+1. **Segments:** the posting is split into requirement-sized segments, as in the CV picker. Segments under headings like "Benefits", "Wir bieten" or "About us" are dropped: they describe the employer, not the job.
+2. **Retrieval:** each segment is matched to its closest experience chunk for every CV track (pgvector, bge-m3).
+3. **Score:** a track's score is the mean similarity of its **5 best-covered segments**, and the fit score is the best track's, which also gives the CV to use. The worst-covered segments are kept as gaps.
+4. **Reason:** qwen3.5:9b (via Ollama, behind an `LLM` interface) writes the reason from the matches with similarity ≥ 0.6 and the gaps only, citing facts by number. The prompt is in `prompts/fit_reason.py`.
+
+Why the top 5 and not the mean of all segments: on 73 real candidate postings scored against the sample bank, the plain mean put every posting between 0.44 and 0.53 (standard deviation 0.019), and ranked a "Full Stack Developer" near the bottom, below a marketing role. Postings average about 40 segments, so the few concrete requirements were buried. Dropping benefit sections widened the spread a little; the top-5 mean widened it 2.5× (standard deviation 0.052) and put the developer roles on top and the marketing, data-annotation and actuarial roles at the bottom. A third option, the share of segments above 0.6, was too coarse: many reasonable postings scored exactly 0. This was a judgement on titles, not a measurement: precision@10 against hand-labelled postings comes with the evaluation set.
+
+Keeping the reason grounded took three fixes, each found by reading real output:
+
+- **Only strong matches go to the LLM.** Given the top 5 facts every time, the model stretched weak ones into fits (CSS skills "matching" a data-annotation job). With only strong matches, it says plainly when the experience doesn't fit.
+- **Facts are labelled, fact first.** With unlabelled `requirement -> fact` lines, the model cited the candidate's own design-system fact as a missing requirement. Each fact is now written as "Candidate has: …" with "Matches posting: …" below it, and gaps are listed separately.
+- **Citations are checked.** Brackets that don't name a given fact ("[none]", or "[7]" when there are 5 facts) are removed from the reason.
+
+A reason takes about 10–15 seconds on a laptop GPU, so `--no-reason` scores with embeddings only.
+
 ## Quick start
 
 Requirements: [uv](https://docs.astral.sh/uv/), Docker, [Ollama](https://ollama.com).
 
 ```sh
 ollama pull bge-m3
+ollama pull qwen3.5:9b               # writes the fit reasons
 docker compose up -d                 # Postgres + pgvector on localhost:5432
 cp .env.example .env                 # defaults work for the local setup
 
@@ -62,6 +82,9 @@ uv run jobcopilot list-jobs          # candidates, newest first
 uv run jobcopilot list-jobs --status filtered   # or duplicate / all; --json for JSON lines
 uv run jobcopilot add-job https://example.com/job --title "Backend Developer" --company "ACME" --file posting.txt
 uv run jobcopilot refilter-jobs      # after editing the filter YAML
+uv run jobcopilot score-jobs         # fit score + reason for unscored candidates
+uv run jobcopilot score-jobs --rescore --no-reason   # all again, embeddings only
+uv run jobcopilot list-jobs --sort fit               # best fit first
 ```
 
 The defaults use the anonymised sample bank in `data/samples/experience_bank/`. To use a real one, copy it to `data/experience_bank/` (gitignored), replace the facts, set `EXPERIENCE_BANK_PATH=data/experience_bank` in `.env` and run `ingest` again. Chunks that are no longer in the bank are removed. Your own filter rules work the same way: copy `data/samples/job_filters.yaml` to `data/job_filters.yaml` and set `JOB_FILTERS_PATH`.
@@ -110,11 +133,14 @@ The database tests run in a throwaway schema, so they don't touch your ingested 
 backend/src/jobcopilot/
   bank/        YAML schema, loader, chunking
   embeddings.py  Embedder protocol + Ollama implementation
+  llm.py       LLM protocol + Ollama implementation
+  prompts/     prompt templates (fit reason)
   store/       ChunkStore protocol, pgvector and in-memory stores
   picker/      JD segmentation, language detection, track scoring, CvPicker
   jobs/        sources (Arbeitnow, Adzuna, karriere.at, devjobs.at, manual), polite
                fetcher (robots.txt, delays), schema.org JobPosting parser, hard filters,
-               embedding dedup, job store (pgvector / in-memory), collect pipeline
+               embedding dedup, job store (pgvector / in-memory), collect pipeline,
+               fit scoring
   ingest.py    incremental embed + upsert
   cli.py       `jobcopilot` command
 backend/migrations/  Alembic (plain SQL)

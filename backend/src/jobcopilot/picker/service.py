@@ -54,15 +54,7 @@ class CvPicker:
         if not segments:
             raise EmptyJobDescriptionError("job description has no usable text")
 
-        vectors = self._embedder.embed(segments)
-        best_hits: list[dict[Track, SearchHit | None]] = []
-        for vector in vectors:
-            per_track: dict[Track, SearchHit | None] = {}
-            for track in Track:
-                hits = self._store.search(vector, k=1, track=track)
-                per_track[track] = hits[0] if hits else None
-            best_hits.append(per_track)
-
+        best_hits = self.retrieve(segments)
         scores = track_scores(best_hits)
         ranked = rank_tracks(scores)
         (track, top), (runner_up, second) = ranked[0], ranked[1]
@@ -85,6 +77,17 @@ class CvPicker:
             evidence=self._evidence(segments, best_hits, track),
             segments=len(segments),
         )
+
+    def retrieve(self, segments: list[str]) -> list[dict[Track, SearchHit | None]]:
+        """For each segment, the closest chunk of every track (None if a track has none)."""
+        best_hits: list[dict[Track, SearchHit | None]] = []
+        for vector in self._embedder.embed(segments):
+            per_track: dict[Track, SearchHit | None] = {}
+            for track in Track:
+                hits = self._store.search(vector, k=1, track=track)
+                per_track[track] = hits[0] if hits else None
+            best_hits.append(per_track)
+        return best_hits
 
     def _evidence(
         self,

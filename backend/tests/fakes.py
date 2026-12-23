@@ -51,3 +51,19 @@ def make_posting(**overrides) -> JobPosting:
     }
     fields.update(overrides)
     return JobPosting(**fields)
+
+
+class FakeLLM:
+    """Records prompts and returns a canned answer, or raises `error`."""
+
+    def __init__(self, answer: str = "Strong match [1]; gap: Kubernetes.", error=None) -> None:
+        self.model = "fake-llm"
+        self.answer = answer
+        self.error = error
+        self.calls: list[tuple[str, str]] = []
+
+    def complete(self, system: str, user: str) -> str:
+        self.calls.append((system, user))
+        if self.error:
+            raise self.error
+        return self.answer

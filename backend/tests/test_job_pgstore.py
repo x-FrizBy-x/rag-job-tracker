@@ -49,3 +49,25 @@ def test_collect_round_trip(job_store):
     # inserting a known id again is a no-op
     job_store.add([make_posting(source_id="1", title="Changed")], fetched_at=NOW)
     assert job_store.records(["test:1"])[0].posting.title == postings[0].title
+
+
+def test_fit_round_trip(job_store):
+    from jobcopilot.jobs.models import FitEvidence, FitGap, FitResult
+    from jobcopilot.models import Language, Track
+
+    job_store.add([make_posting(source_id="9")], NOW)
+    fit = FitResult(
+        score=0.61,
+        track=Track.AI,
+        language=Language.DE,
+        track_scores={Track.AI: 0.61, Track.BACKEND: 0.5, Track.FRONTEND: 0.4},
+        evidence=[FitEvidence(segment="RAG", chunk_id="c1", fact="Built RAG", similarity=0.8)],
+        gaps=[FitGap(segment="Kubernetes", similarity=0.2)],
+        reason="Fits [1].",
+        embedding_model="bge-m3",
+        llm_model="qwen3.5:9b",
+        scored_at=NOW,
+    )
+    assert job_store.records(["test:9"])[0].fit is None
+    job_store.set_fit({"test:9": fit})
+    assert job_store.records(["test:9"])[0].fit == fit
