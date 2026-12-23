@@ -27,6 +27,7 @@ from jobcopilot.jobs import (
     load_filter_config,
     refilter,
 )
+from jobcopilot.jobs.fit import FitScorer
 from jobcopilot.jobs.sources import (
     AdzunaSource,
     ArbeitnowSource,
@@ -36,6 +37,7 @@ from jobcopilot.jobs.sources import (
     KarriereSource,
     manual_posting,
 )
+from jobcopilot.llm import LLM, LLMError, OllamaLLM
 from jobcopilot.models import Language
 from jobcopilot.picker import CvChoice, CvPicker, EmptyJobDescriptionError
 from jobcopilot.store.base import ChunkStore
@@ -59,6 +61,15 @@ def build_embedder(settings: Settings) -> Embedder:
         dim=settings.embedding_dim,
         base_url=settings.ollama_base_url,
         timeout_s=settings.embedding_timeout_s,
+    )
+
+
+def build_llm(settings: Settings) -> LLM:
+    return OllamaLLM(
+        model=settings.llm_model,
+        base_url=settings.ollama_base_url,
+        timeout_s=settings.llm_timeout_s,
+        num_ctx=settings.llm_num_ctx,
     )
 
 
@@ -435,6 +446,10 @@ def _print_record(record: JobRecord) -> None:
         typer.echo("  dropped: " + "; ".join(record.filter_reasons))
     if record.duplicate_of:
         typer.echo(f"  duplicate of {record.duplicate_of} ({record.duplicate_similarity:.3f})")
+    if record.fit:
+        typer.echo(f"  fit {record.fit.score:.3f} ({record.fit.cv_label})")
+        if record.fit.reason:
+            typer.echo(f"  {record.fit.reason}")
 
 
 @app.command("list-jobs")
@@ -444,15 +459,23 @@ def list_jobs(
     ] = JobStatus.CANDIDATE.value,
     limit: Annotated[int, typer.Option(help="Show at most this many (0 = all).")] = 30,
     as_json: Annotated[bool, typer.Option("--json", help="Print as JSON lines.")] = False,
+    sort: Annotated[
+        str, typer.Option(help="date (newest first) or fit (best first, unscored last).")
+    ] = "date",
 ) -> None:
-    """List stored postings, newest first."""
+    """List stored postings, newest first (or best fit first with --sort fit)."""
     choices = [s.value for s in JobStatus] + ["all"]
     if status not in choices:
         _fail(f"unknown status '{status}' (choose from {', '.join(choices)})")
+    if sort not in ("date", "fit"):
+        _fail(f"unknown sort '{sort}' (choose from date, fit)")
     settings = get_settings()
     with open_job_store(settings) as store:
         records = store.records()
     selected = [r for r in records if status == "all" or r.status.value == status]
+    if sort == "fit":
+        # Stable sort: unscored postings keep their date order at the end.
+        selected.sort(key=lambda r: -r.fit.score if r.fit else float("inf"))
     shown = selected[:limit] if limit else selected
     for record in shown:
         if as_json:
@@ -464,3 +487,55 @@ def list_jobs(
         counts = {s.value: sum(r.status == s for r in records) for s in JobStatus}
         summary = ", ".join(f"{k}={v}" for k, v in counts.items())
         typer.echo(f"\nShowing {len(shown)} of {len(selected)} ({summary})", err=True)
+
+
+@app.command("score-jobs")
+def score_jobs(
+    rescore: Annotated[
+        bool, typer.Option(help="Score every candidate again (e.g. after editing the bank).")
+    ] = False,
+    reason: Annotated[
+        bool, typer.Option(help="Ask the LLM for a short reason per job (slower).")
+    ] = True,
+    limit: Annotated[int, typer.Option(help="Score at most this many (0 = all).")] = 0,
+) -> None:
+    """Score candidate postings against the experience bank, with a short reason each."""
+    settings = get_settings()
+    embedder = build_embedder(settings)
+    llm = build_llm(settings) if reason else None
+    with open_store(settings) as chunks, open_job_store(settings) as jobs:
+        if chunks.count() == 0:
+            _fail("the experience bank is not ingested yet. Run `jobcopilot ingest` first.")
+        picker = CvPicker(embedder, chunks, min_margin=settings.picker_min_margin)
+        scorer = FitScorer(picker, embedder.model, llm, now=now)
+        todo = [
+            r
+            for r in jobs.records()
+            if r.status == JobStatus.CANDIDATE and (rescore or r.fit is None)
+        ]
+        if limit:
+            todo = todo[:limit]
+        if not todo:
+            typer.echo("Nothing to score: every candidate has a fit score (use --rescore).")
+            return
+        typer.echo(f"Scoring {len(todo)} postings" + (f" with {llm.model}" if llm else ""))
+        scored = skipped = 0
+        for number, record in enumerate(todo, start=1):
+            try:
+                fit = scorer.score(record.posting)
+            except EmptyJobDescriptionError:
+                skipped += 1
+                typer.secho(f"  skipped {record.id}: no usable text", fg=typer.colors.YELLOW)
+                continue
+            except (EmbeddingError, LLMError) as exc:
+                _fail(f"{exc}\n{scored} postings were scored and saved before this one.")
+            jobs.set_fit({record.id: fit})  # saved one by one, so an abort keeps progress
+            scored += 1
+            title = _clip(f"{record.posting.title} - {record.posting.company}", 60)
+            typer.echo(f"  [{number}/{len(todo)}] {fit.score:.3f} {fit.cv_label:12} {title}")
+    typer.secho(
+        f"Scored {scored}"
+        + (f", skipped {skipped}" if skipped else "")
+        + ". See them with `jobcopilot list-jobs --sort fit`.",
+        bold=True,
+    )

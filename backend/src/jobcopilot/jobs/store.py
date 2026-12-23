@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 
-from jobcopilot.jobs.models import JobPosting, JobRecord
+from jobcopilot.jobs.models import FitResult, JobPosting, JobRecord
 from jobcopilot.store.memory import cosine_similarity
 
 
@@ -33,6 +33,10 @@ class JobStore(Protocol):
 
     def nearest(self, vector: Sequence[float], k: int = 5) -> list[tuple[JobRecord, float]]:
         """Closest embedded postings that are not duplicates themselves, by cosine."""
+        ...
+
+    def set_fit(self, fits: Mapping[str, FitResult]) -> None:
+        """Store (or replace) each posting's fit result."""
         ...
 
 
@@ -86,3 +90,7 @@ class InMemoryJobStore:
         ]
         scored.sort(key=lambda item: (-item[1], item[0].id))
         return [(record.model_copy(deep=True), sim) for record, sim in scored[:k]]
+
+    def set_fit(self, fits: Mapping[str, FitResult]) -> None:
+        for job_id, fit in fits.items():
+            self._records[job_id].fit = fit.model_copy(deep=True)

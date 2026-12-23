@@ -7,14 +7,15 @@ import numpy as np
 import psycopg
 from pgvector.psycopg import register_vector
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from jobcopilot.config import psycopg_url
-from jobcopilot.jobs.models import JobPosting, JobRecord
+from jobcopilot.jobs.models import FitResult, JobPosting, JobRecord
 
 _COLUMNS = (
     "id, source, source_id, title, company, location, remote, url, description, tags, "
     "employment_types, language, posted_at, fetched_at, filter_reasons, duplicate_of, "
-    "duplicate_similarity, embedding IS NOT NULL AS embedded"
+    "duplicate_similarity, embedding IS NOT NULL AS embedded, fit"
 )
 _ORDER = "ORDER BY coalesce(posted_at, fetched_at) DESC, id"
 
@@ -41,6 +42,7 @@ def _row_to_record(row: dict) -> JobRecord:
         duplicate_of=row["duplicate_of"],
         duplicate_similarity=row["duplicate_similarity"],
         embedded=row["embedded"],
+        fit=FitResult.model_validate(row["fit"]) if row["fit"] else None,
     )
 
 
@@ -133,6 +135,16 @@ class PgJobStore:
                 "UPDATE job_postings SET duplicate_of = %s, duplicate_similarity = %s "
                 "WHERE id = %s",
                 [(orig, sim, job_id) for job_id, (orig, sim) in duplicates.items()],
+            )
+
+    def set_fit(self, fits: Mapping[str, FitResult]) -> None:
+        with self._conn.transaction(), self._conn.cursor() as cur:
+            cur.executemany(
+                "UPDATE job_postings SET fit_score = %s, fit = %s WHERE id = %s",
+                [
+                    (fit.score, Jsonb(fit.model_dump(mode="json")), job_id)
+                    for job_id, fit in fits.items()
+                ],
             )
 
     def nearest(self, vector: Sequence[float], k: int = 5) -> list[tuple[JobRecord, float]]:
