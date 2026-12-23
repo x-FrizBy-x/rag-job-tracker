@@ -8,6 +8,12 @@
 locations: [Hamburg, Berlin]
 # Remote postings pass the location rule wherever they are.
 remote_ok: true
+# Extra location text per source, for sources that give only the town. The location
+# rule matches against "<town> <text>", so `locations: [Austria]` then lets every
+# Austrian town through, while `locations: [Wien]` still narrows it down.
+source_locations: {}
+#   karriere: Austria
+#   devjobs: Austria
 
 # Posting languages to keep (en, de).
 languages: [en, de]

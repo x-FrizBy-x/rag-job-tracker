@@ -32,6 +32,21 @@ def test_location_rule(location, remote, passes):
         assert reasons[0].startswith("location:")
 
 
+@pytest.mark.parametrize(
+    ("allowed", "source", "location", "passes"),
+    [
+        (["Austria"], "karriere", "Lilienfeld", True),  # town only, source adds country
+        (["Austria"], "arbeitnow", "Lilienfeld", False),  # no extra text for this source
+        (["Wien"], "karriere", "Wien", True),  # a city still narrows it down
+        (["Wien"], "karriere", "Graz", False),
+    ],
+)
+def test_source_locations_add_country(allowed, source, location, passes):
+    config = FilterConfig(locations=allowed, source_locations={"karriere": "Austria"})
+    posting = make_posting(source=source, location=location, remote=False)
+    assert (config.check(posting, NOW) == []) is passes
+
+
 def test_remote_does_not_help_when_remote_not_ok():
     config = FilterConfig(locations=["Hamburg"], remote_ok=False)
     assert config.check(make_posting(location="Remote", remote=True), NOW)

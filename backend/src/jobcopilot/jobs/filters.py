@@ -39,6 +39,13 @@ class FilterConfig(BaseModel):
     remote_ok: bool = Field(
         default=True, description="Remote postings pass the location rule wherever they are."
     )
+    source_locations: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Extra location text per source, for sources that give only the town "
+            "(e.g. karriere: Austria). The location rule matches against both."
+        ),
+    )
     languages: list[Language] = Field(default_factory=lambda: list(Language))
     max_age_days: int | None = Field(default=None, ge=1)
     exclude_title: list[str] = Field(
@@ -65,7 +72,8 @@ class FilterConfig(BaseModel):
         reasons: list[str] = []
 
         if self.locations and not (self.remote_ok and posting.remote):
-            location = posting.location.lower()
+            extra = self.source_locations.get(posting.source, "")
+            location = f"{posting.location} {extra}".lower()
             if not any(allowed.lower() in location for allowed in self.locations):
                 reasons.append(f"location: '{posting.location or 'unknown'}' not allowed")
 
