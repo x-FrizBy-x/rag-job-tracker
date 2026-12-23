@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     embedding_dim: int = 1024
     embedding_timeout_s: float = 120.0
 
+    # Text generation (fit reasons now, the tailoring pipeline later). num_ctx is the
+    # context window Ollama allocates; a small one keeps more of the model on the GPU.
+    llm_model: str = "qwen3.5:9b"
+    llm_timeout_s: float = 300.0
+    llm_num_ctx: int = Field(default=8192, ge=2048)
+
     # Relative paths are resolved against the repository root.
     experience_bank_path: Path = Path("data/samples/experience_bank")
 
