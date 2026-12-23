@@ -9,11 +9,20 @@ from alembic.config import Config
 
 from jobcopilot.bank import load_bank
 from jobcopilot.bank.schema import ExperienceBank
-from jobcopilot.config import get_settings, psycopg_url
+from jobcopilot.config import Settings, get_settings, psycopg_url
 from tests.fakes import HashingEmbedder
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = REPO_ROOT / "data" / "samples"
+
+
+@pytest.fixture(autouse=True)
+def _ignore_dotenv(monkeypatch):
+    """Tests see code defaults and their own env vars, never the developer's .env."""
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 @pytest.fixture
