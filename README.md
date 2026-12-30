@@ -57,6 +57,15 @@ Keeping the reason grounded took three fixes, each found by reading real output:
 
 A reason takes about 10–15 seconds on a laptop GPU, so `--no-reason` scores with embeddings only.
 
+## Labelling postings for the evaluation
+
+Precision@10 needs ground truth, so `label-jobs` shows candidate postings one at a time and you answer **y** (would apply), **m** (maybe) or **n** (no), optionally with a note (`n needs C#`). Labels are personal data and go to a gitignored JSON-lines file (`LABELS_PATH`, default `data/eval/labels.jsonl`).
+
+- **Blind:** the fit score and reason are never shown while labelling, so the labels can't lean towards the ranker they will test.
+- **Shuffled:** postings come in a seeded random order, so stopping after 40 doesn't leave you with only the newest jobs or one source.
+- **Safe to stop:** every answer is appended to the file at once; `q` quits and the next run continues with the unlabelled ones. `--relabel` goes over labelled ones again (the last answer wins).
+- **Three levels:** `maybe` lets the eval report a strict (yes only) and a lenient (yes + maybe) precision.
+
 ## Quick start
 
 Requirements: [uv](https://docs.astral.sh/uv/), Docker, [Ollama](https://ollama.com).
@@ -85,6 +94,8 @@ uv run jobcopilot refilter-jobs      # after editing the filter YAML
 uv run jobcopilot score-jobs         # fit score + reason for unscored candidates
 uv run jobcopilot score-jobs --rescore --no-reason   # all again, embeddings only
 uv run jobcopilot list-jobs --sort fit               # best fit first
+uv run jobcopilot label-jobs         # hand labels for the eval: y / m / n, q to stop
+uv run jobcopilot label-jobs --stats # how many are labelled
 ```
 
 The defaults use the anonymised sample bank in `data/samples/experience_bank/`. To use a real one, copy it to `data/experience_bank/` (gitignored), replace the facts, set `EXPERIENCE_BANK_PATH=data/experience_bank` in `.env` and run `ingest` again. Chunks that are no longer in the bank are removed. Your own filter rules work the same way: copy `data/samples/job_filters.yaml` to `data/job_filters.yaml` and set `JOB_FILTERS_PATH`.
