@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     dedup_near_identical: float = 0.97
     dedup_same_role: float = 0.85
 
+    # Hand labels for the ranking eval (personal data: keep it under data/, gitignored).
+    labels_path: Path = Path("data/eval/labels.jsonl")
+
     @property
     def adzuna_enabled(self) -> bool:
         return bool(self.adzuna_app_id and self.adzuna_app_key)
@@ -87,6 +90,9 @@ class Settings(BaseSettings):
 
     def resolved_filters_path(self) -> Path:
         return _resolve(self.job_filters_path)
+
+    def resolved_labels_path(self) -> Path:
+        return _resolve(self.labels_path)
 
 
 def _split(value: str) -> list[str]:

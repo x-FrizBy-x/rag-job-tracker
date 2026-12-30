@@ -1,6 +1,7 @@
 """Command-line interface: `uv run jobcopilot --help`."""
 
 import json
+import random
 import sys
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
@@ -13,6 +14,7 @@ import typer
 from jobcopilot.bank import BankError, chunk_bank, load_bank
 from jobcopilot.config import Settings, get_settings
 from jobcopilot.embeddings import Embedder, EmbeddingError, OllamaEmbedder
+from jobcopilot.eval import JobLabel, LabelFileError, LabelStore, Relevance
 from jobcopilot.ingest import ingest_bank
 from jobcopilot.jobs import (
     CollectReport,
@@ -539,3 +541,105 @@ def score_jobs(
         + ". See them with `jobcopilot list-jobs --sort fit`.",
         bold=True,
     )
+
+
+# --- Eval labels -------------------------------------------------------------------------
+
+LABEL_PREVIEW_CHARS = 1500
+_LABEL_KEYS = {"y": Relevance.YES, "m": Relevance.MAYBE, "n": Relevance.NO}
+_LABEL_HELP = (
+    "y = would apply, m = maybe, n = no (add a note after the key: 'n needs C#'), "
+    "f = full text, s = skip, q = quit"
+)
+
+
+def _open_labels(settings: Settings) -> LabelStore:
+    try:
+        return LabelStore(settings.resolved_labels_path())
+    except LabelFileError as exc:
+        _fail(str(exc))
+
+
+def _print_label_counts(labels: LabelStore) -> None:
+    counts = labels.counts()
+    summary = ", ".join(f"{relevance.value}={n}" for relevance, n in counts.items())
+    typer.echo(f"{len(labels)} labelled ({summary}) in {labels.path}")
+
+
+def _show_for_labelling(record: JobRecord, full: bool) -> None:
+    # The fit score is never shown: labels must not be biased by the ranker they test.
+    posting = record.posting
+    where = posting.location or "?"
+    if posting.remote:
+        where += ", remote"
+    typer.secho(f"\n{posting.title} - {posting.company}", bold=True)
+    typer.echo(f"  {where} | {posting.language} | {record.id}")
+    typer.echo(f"  {posting.url}\n")
+    text = posting.description.strip()
+    if not full and len(text) > LABEL_PREVIEW_CHARS:
+        text = text[:LABEL_PREVIEW_CHARS] + " [...] (f = full text)"
+    typer.echo(text)
+
+
+@app.command("label-jobs")
+def label_jobs(
+    limit: Annotated[int, typer.Option(help="Label at most this many now (0 = all).")] = 0,
+    relabel: Annotated[
+        bool, typer.Option(help="Also show postings that already have a label.")
+    ] = False,
+    seed: Annotated[
+        int, typer.Option(help="Shuffle seed. Random order avoids labelling one source only.")
+    ] = 0,
+    stats: Annotated[bool, typer.Option("--stats", help="Only show label counts.")] = False,
+) -> None:
+    """Label candidate postings yes / maybe / no for the ranking eval. Fit scores stay hidden."""
+    settings = get_settings()
+    labels = _open_labels(settings)
+    if stats:
+        _print_label_counts(labels)
+        return
+    with open_job_store(settings) as store:
+        records = [r for r in store.records() if r.status == JobStatus.CANDIDATE]
+    todo = [r for r in records if relabel or r.id not in labels]
+    random.Random(seed).shuffle(todo)
+    if limit:
+        todo = todo[:limit]
+    if not todo:
+        typer.echo("Nothing to label: every candidate has a label (use --relabel).")
+        _print_label_counts(labels)
+        return
+    typer.echo(f"{len(todo)} postings to label. {_LABEL_HELP}")
+    done = 0
+    for number, record in enumerate(todo, start=1):
+        _show_for_labelling(record, full=False)
+        previous = labels.get(record.id)
+        hint = f" (was {previous.relevance.value})" if previous else ""
+        while True:
+            answer = typer.prompt(
+                f"[{number}/{len(todo)}]{hint} y/m/n/f/s/q", default="", show_default=False
+            ).strip()
+            key, _, note = answer.partition(" ")
+            key = key.lower()
+            if key == "f":
+                _show_for_labelling(record, full=True)
+                continue
+            if key in ("s", "q") or key in _LABEL_KEYS:
+                break
+            typer.secho(_LABEL_HELP, fg=typer.colors.YELLOW)
+        if key == "q":
+            break
+        if key == "s":
+            continue
+        labels.save(
+            JobLabel(
+                job_id=record.id,
+                relevance=_LABEL_KEYS[key],
+                labelled_at=now(),
+                title=record.posting.title,
+                company=record.posting.company,
+                note=note.strip() or None,
+            )
+        )
+        done += 1
+    typer.secho(f"\nSaved {done} labels.", bold=True)
+    _print_label_counts(labels)
